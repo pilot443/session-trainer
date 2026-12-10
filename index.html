@@ -131,7 +131,7 @@ function home() {
   const card = (s) => {
     const list = unique(s);
     return h("button", { onclick: () => go("#/" + s) },
-      h("span", {}, h("h2", {}, DATA[s].title), h("span", { class: "muted small" }, DATA[s].q.length + " вопросов")),
+      h("span", {}, h("h2", {}, DATA[s].title), h("span", { class: "muted small" }, list.length + " вопросов с тестами")),
       h("span", { class: "count" }, rightCount(s, list) + " / " + list.length));
   };
   screen(
@@ -160,7 +160,9 @@ function subject(s) {
     h("div", { class: "stack" },
       h("h1", {}, d.title),
       h("p", { class: "muted" }, "Верно " + rightCount(s, list) + " из " + list.length + ", с ошибкой " + wrong.length + "."),
-      h("div", { class: "bar" }, h("i", { style: "width:" + (100 * rightCount(s, list) / list.length) + "%" }))),
+      h("div", { class: "bar" }, h("i", { style: "width:" + (100 * rightCount(s, list) / list.length) + "%" })),
+      d.q.length > list.length ? h("p", { class: "small muted" },
+        "В исходном списке " + d.q.length + " вопросов. Повторы и вопрос без картинки в тесты не входят, в списке с ответами они есть.") : null),
     h("div", { class: "stack" },
       h("button", { class: "primary", onclick: () => start(s, shuffle(list.map((q) => q.n)).slice(0, 25)) }, "Пробный тест: 25 случайных"),
       run && run.i < run.ids.length ? h("button", { onclick: () => go("#/" + s + "/quiz") },
