@@ -35,6 +35,13 @@ button:disabled{opacity:.5;cursor:default;border-color:var(--border)}
 .primary:hover{opacity:.9;border-color:var(--accent)}
 .primary:active{background:var(--accent);opacity:.8}
 .back{width:auto;display:inline-flex;min-height:44px;padding:8px 12px}
+.top{position:sticky;top:0;z-index:100;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--bg);margin:-16px -16px 0;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+@media (min-width:768px){.top{margin:-32px -32px 0;padding:16px 32px}}
+.score{display:flex;gap:8px;font-weight:600;font-variant-numeric:tabular-nums}
+.score>span{display:flex;align-items:center;gap:6px;min-height:44px;min-width:64px;justify-content:center;padding:0 12px;border-radius:var(--r-control)}
+.score .ok{background:var(--ok-bg);color:var(--ok)}
+.score .bad{background:var(--bad-bg);color:var(--bad)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .bar{height:6px;background:var(--surface-2);border-radius:999px;overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--accent)}
@@ -72,7 +79,6 @@ const DATA = {"go":{"title":"Основы Go","themes":[[1,22,"Основы и �
 const app = document.getElementById("app");
 const STORE = "session-trainer-v1";
 let store = load();
-let resetArmed = false;
 
 function load() {
   try {
@@ -115,11 +121,25 @@ const mark = (s, n) => store.marks[s + ":" + n];
 const wrongList = (s) => unique(s).filter((q) => mark(s, q.n) === 0).map((q) => q.n);
 const rightCount = (s, list) => list.filter((q) => mark(s, q.n) === 1).length;
 
-function start(s, ids) {
+const keyOf = (s, full) => (full ? s + ":full" : s);
+
+function start(s, ids, full) {
   if (!ids.length) return;
-  store.runs[s] = { ids, i: 0, order: null, picked: null, right: 0, wrong: [] };
+  store.runs[keyOf(s, full)] = { ids, i: 0, order: null, picked: null, right: 0, wrong: [] };
   save();
-  go("#/" + s + "/quiz");
+  go("#/" + s + (full ? "/full" : "/quiz"));
+}
+
+function twice(text, confirm, action) {
+  let armed = false;
+  return h("div", {}, h("button", {
+    class: "back",
+    onclick: (e) => {
+      if (armed) return action();
+      armed = true;
+      e.currentTarget.textContent = confirm;
+    },
+  }, text));
 }
 
 function screen(...kids) {
@@ -153,7 +173,10 @@ function subject(s) {
   const wrong = wrongList(s);
   const run = store.runs[s];
   const unsure = list.filter((q) => q.u).map((q) => q.n);
-  const item = (text, count, ids) => h("button", { disabled: !ids.length, onclick: () => start(s, ids) },
+  const full = store.runs[keyOf(s, true)];
+  const going = full && full.i < full.ids.length;
+  const startFull = () => start(s, shuffle(list.map((q) => q.n)), true);
+  const item =(text, count, ids) => h("button", { disabled: !ids.length, onclick: () => start(s, ids) },
     h("span", {}, text), h("span", { class: "count" }, count));
   screen(
     back("#/", "Предметы"),
@@ -164,9 +187,14 @@ function subject(s) {
       d.q.length > list.length ? h("p", { class: "small muted" },
         "В исходном списке " + d.q.length + " вопросов. Повторы и вопрос без картинки в тесты не входят, в списке с ответами они есть.") : null),
     h("div", { class: "stack" },
-      h("button", { class: "primary", onclick: () => start(s, shuffle(list.map((q) => q.n)).slice(0, 25)) }, "Пробный тест: 25 случайных"),
+      going
+        ? h("button", { class: "primary", onclick: () => go("#/" + s + "/full") }, "Продолжить весь тест: " + (full.i + 1) + " из " + full.ids.length)
+        : h("button", { class: "primary", onclick: startFull }, "Весь тест: " + list.length + " вопросов без повторов"),
+      going ? twice("Начать весь тест заново", "Нажми ещё раз: начать с первого вопроса", startFull) : null,
+      h("button", { onclick: () => start(s, shuffle(list.map((q) => q.n)).slice(0, 25)) },
+        h("span", {}, "Пробный тест: 25 случайных"), h("span", { class: "count" }, "25")),
       run && run.i < run.ids.length ? h("button", { onclick: () => go("#/" + s + "/quiz") },
-        h("span", {}, "Продолжить"), h("span", { class: "count" }, (run.i + 1) + " из " + run.ids.length)) : null,
+        h("span", {}, "Продолжить прошлый запуск"), h("span", { class: "count" }, (run.i + 1) + " из " + run.ids.length)) : null,
       item("Все вопросы по порядку", list.length, list.map((q) => q.n)),
       item("Мои ошибки", wrong.length, shuffle(wrong)),
       item("Ответы под вопросом", unsure.length, unsure),
@@ -177,23 +205,19 @@ function subject(s) {
         const part = list.filter((q) => q.n >= a && q.n <= b);
         return item(title, rightCount(s, part) + " / " + part.length, part.map((q) => q.n));
       })),
-    h("div", {}, h("button", {
-      class: "back",
-      onclick: (e) => {
-        if (!resetArmed) { resetArmed = true; e.currentTarget.textContent = "Нажми ещё раз, чтобы стереть прогресс"; return; }
-        for (const k of Object.keys(store.marks)) if (k.startsWith(s + ":")) delete store.marks[k];
-        delete store.runs[s];
-        resetArmed = false;
-        save();
-        render();
-      },
-    }, "Сбросить прогресс")));
+    twice("Сбросить прогресс", "Нажми ещё раз, чтобы стереть прогресс", () => {
+      for (const k of Object.keys(store.marks)) if (k.startsWith(s + ":")) delete store.marks[k];
+      delete store.runs[keyOf(s, false)];
+      delete store.runs[keyOf(s, true)];
+      save();
+      render();
+    }));
 }
 
-function quiz(s) {
-  const run = store.runs[s];
-  if (!run) return go("#/" + s);
-  if (run.i >= run.ids.length) return go("#/" + s + "/result");
+function quiz(s, full) {
+  const run = store.runs[keyOf(s, full)];
+  if (!run) return location.replace("#/" + s);
+  if (run.i >= run.ids.length) return location.replace("#/" + s + (full ? "/fullresult" : "/result"));
   const q = byN(s, run.ids[run.i]);
   if (!run.order) { run.order = shuffle([0, 1, 2, 3]); save(); }
   const done = run.picked !== null;
@@ -205,7 +229,7 @@ function quiz(s) {
     if (ok) run.right++; else run.wrong.push(q.n);
     store.marks[s + ":" + q.n] = ok ? 1 : 0;
     save();
-    quiz(s);
+    quiz(s, full);
     document.getElementById("next").focus({ preventScroll: true });
     document.getElementById("next").scrollIntoView({ block: "nearest" });
   };
@@ -224,9 +248,16 @@ function quiz(s) {
     }, h("span", { class: "key" }, String(pos + 1)), label);
   });
 
+  const score = (cls, sign, name, value) => h("span", { class: cls },
+    h("span", { "aria-hidden": "true" }, sign), h("span", { class: "sr" }, name), String(value));
+
   screen(
+    h("div", { class: "top" },
+      h("button", { class: "back", onclick: () => go("#/" + s) }, "← К предмету"),
+      h("div", { class: "score", "aria-live": "polite" },
+        score("ok", "✓", "Верно: ", run.right),
+        score("bad", "✗", "Неверно: ", run.wrong.length))),
     h("div", { class: "stack" },
-      back("#/" + s, "К предмету"),
       h("div", { class: "small muted" }, "Вопрос " + (run.i + 1) + " из " + run.ids.length + " · №" + q.n),
       h("div", { class: "bar" }, h("i", { style: "width:" + (100 * (run.i + (done ? 1 : 0)) / run.ids.length) + "%" }))),
     h("div", { class: "stack" },
@@ -239,13 +270,13 @@ function quiz(s) {
       q.u ? h("p", { class: "note warn small" }, "Ответ под вопросом: проверь по лекциям.") : null,
       h("button", {
         class: "primary", id: "next",
-        onclick: () => { run.i++; run.order = null; run.picked = null; save(); window.scrollTo(0, 0); quiz(s); },
+        onclick: () => { run.i++; run.order = null; run.picked = null; save(); window.scrollTo(0, 0); quiz(s, full); },
       }, run.i + 1 < run.ids.length ? "Дальше" : "Показать результат")) : null);
 }
 
-function result(s) {
-  const run = store.runs[s];
-  if (!run) return go("#/" + s);
+function result(s, full) {
+  const run = store.runs[keyOf(s, full)];
+  if (!run) return location.replace("#/" + s);
   const total = run.ids.length;
   screen(
     back("#/" + s, "К предмету"),
@@ -314,12 +345,11 @@ function zvpo() {
 }
 
 function render() {
-  resetArmed = false;
   const [, s, page] = location.hash.split("/");
   if (s === "zvpo") return zvpo();
   if (s === "go" || s === "onec") {
-    if (page === "quiz") return quiz(s);
-    if (page === "result") return result(s);
+    if (page === "quiz" || page === "full") return quiz(s, page === "full");
+    if (page === "result" || page === "fullresult") return result(s, page === "fullresult");
     if (page === "list") return list(s);
     return subject(s);
   }
@@ -328,7 +358,7 @@ function render() {
 
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !location.hash.endsWith("/quiz")) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !/\/(quiz|full)$/.test(location.hash)) return;
   const b = app.querySelector('.option[data-pos="' + e.key + '"]');
   if (b && !b.disabled) b.click();
 });
