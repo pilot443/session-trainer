@@ -68,6 +68,8 @@ code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.92em
 .option.bad{background:var(--bad-bg);border-color:var(--bad)}
 .option.bad .mark,.option.bad .key{color:var(--bad);border-color:var(--bad)}
 .note{border-radius:var(--r-control);padding:12px;background:var(--surface-2)}
+.total{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px}
+.total b{font-size:20px;line-height:28px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .warn{background:var(--warn-bg);color:var(--warn)}
 .metric{font-size:48px;line-height:56px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .count{color:var(--muted);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -93,11 +95,15 @@ const TRIAL = 40;
 let store = load();
 
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.marks) return s;
-  } catch (e) {}
-  return { marks: {}, runs: {}, checks: {} };
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+  if (!s || !s.marks) s = { marks: {}, runs: {}, checks: {} };
+  if (typeof s.total !== "number") s.total = answeredBefore(s);
+  return s;
+}
+function answeredBefore(s) {
+  const inRuns = Object.values(s.runs || {}).reduce((sum, r) => sum + r.i + (r.picked !== null ? 1 : 0), 0);
+  return Math.max(Object.keys(s.marks).length, inRuns);
 }
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) {}
@@ -158,6 +164,9 @@ function screen(...kids) {
   app.replaceChildren(h("div", { class: "stack-l" }, ...kids));
 }
 const back = (hash, text) => h("div", {}, h("button", { class: "back", onclick: () => go(hash) }, "← " + text));
+const counter = () => h("div", { class: "note total" },
+  h("span", { class: "muted small" }, "Отвечено за всё время по всем тестам"),
+  h("b", {}, store.total.toLocaleString("ru")));
 
 function home() {
   const card = (s) => {
@@ -170,6 +179,7 @@ function home() {
     h("div", { class: "stack" },
       h("h1", {}, "Тренажёр к сессии"),
       h("p", { class: "muted" }, "Выбери предмет. Прогресс сохраняется на этом устройстве.")),
+    counter(),
     h("div", { class: "stack" },
       card("pp"),
       h("button", { onclick: () => go("#/cheat") },
@@ -201,6 +211,7 @@ function subject(s) {
       h("div", { class: "bar" }, h("i", { style: "width:" + (100 * rightCount(s, list) / list.length) + "%" })),
       d.q.length > list.length ? h("p", { class: "small muted" },
         "В файле " + d.q.length + " вопросов. Повторы в тесты не входят, в списке с ответами они есть.") : null),
+    counter(),
     h("div", { class: "stack" },
       going
         ? h("button", { class: "primary", onclick: () => go("#/" + s + "/full") }, "Продолжить весь тест: " + (full.i + 1) + " из " + full.ids.length)
@@ -244,6 +255,7 @@ function quiz(s, full) {
     const ok = idx === 0;
     if (ok) run.right++; else run.wrong.push(q.n);
     store.marks[s + ":" + q.n] = ok ? 1 : 0;
+    store.total++;
     save();
     quiz(s, full);
     document.getElementById("next").focus({ preventScroll: true });
